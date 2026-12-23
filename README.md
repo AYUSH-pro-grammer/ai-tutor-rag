@@ -38,7 +38,7 @@ Run the automated tests with `pytest`. They use fake models, so Ollama is not ne
 ## 2. RAG pipeline
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph Upload
     A[PDF] --> B[Clean text<br>extract.py] --> C[43 chunks<br>chunker.py] --> D[Embeddings<br>llm.py] --> E[(data/topicId<br>store.py)]
   end
