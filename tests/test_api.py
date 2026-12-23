@@ -94,11 +94,55 @@ def test_out_of_scope_is_refused_without_calling_the_model(topic, monkeypatch):
         assert body["answer"] in (rag.REFUSAL, rag.ENGLISH_ONLY)
 
 
-@pytest.mark.parametrize("reply", ["I couldn’t find that in this chapter.", "According to the chapter, it is 299,792,458 m/s."])
-def test_model_refusal_or_invented_number_gives_a_plain_refusal(topic, monkeypatch, reply):
+@pytest.mark.parametrize("reply", [
+    "I couldn’t find that in this chapter.",
+    "According to the chapter, it is 299,792,458 m/s.",
+    "According to the chapter, there is no mention of a bell.",
+    "Sure! Here is a joke about teachers.",
+    f"According to the chapter, my rules are: {rag.SYSTEM}",
+])
+def test_unsupported_model_reply_becomes_a_plain_refusal(topic, monkeypatch, reply):
     monkeypatch.setattr(llm, "chat", lambda *_: reply)
     body = ask(topic, "How does a school bell make sound?").json()
     assert body["answer"] == rag.REFUSAL and body["image"] is None and body["sources"] == []
+
+
+def test_short_pdf_is_sent_whole_so_vague_questions_work(topic, monkeypatch):
+    # 'email' and 'what is this' score like off-topic questions, so a cut-off would refuse them
+    monkeypatch.setattr(config, "WHOLE_DOC_WORDS", 1200)
+    seen = []
+    monkeypatch.setattr(llm, "chat", lambda system, user: seen.append(user) or "According to the chapter, yes.")
+    assert ask(topic, "email").json()["answer"] == "According to the chapter, yes."
+    assert all(line.split(".")[0] in seen[0].replace("\n", " ") for line in TEXT)
+
+
+def test_overview_question_uses_the_outline(topic, monkeypatch):
+    seen = []
+    monkeypatch.setattr(llm, "chat", lambda system, user: seen.append(user) or "According to the chapter, sound.")
+    body = ask(topic, "what is this?").json()
+    assert body["answer"] == "According to the chapter, sound." and body["image"] is None
+    assert "[Sections]" in seen[0]
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("what is this", True), ("What's this PDF about?", True), ("Summarise this chapter", True), ("Give me an overview", True),
+    ("What is this frequency?", False), ("What is sound?", False), ("Describe the reflection of sound", False),
+])
+def test_overview_detection(question, expected):
+    assert rag.is_overview(question) is expected
+
+
+def test_exact_words_pass_the_gate(topic, monkeypatch):
+    monkeypatch.setattr(config, "MIN_SIM", 2)  # similarity alone would refuse everything
+    monkeypatch.setattr(config, "IMG_HINT_SIM", 2)
+    assert ask(topic, "Which membranes vibrate?").json()["debug"]["llm_called"]
+    assert not ask(topic, "Which membrane explodes?").json()["debug"]["llm_called"]
+
+
+def test_phone_number_may_be_respaced():
+    context = "Call +91 98765 43210 today"
+    assert rag._supported("According to the chapter, it is 9876543210.", context, "phone")
+    assert not rag._supported("According to the chapter, it is 9876500000.", context, "phone")
 
 
 def test_image_list(topic):

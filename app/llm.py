@@ -66,7 +66,7 @@ def embed_queries(texts: list[str]) -> np.ndarray:
 
 def chat(system: str, user: str) -> str:
     if C.FAKE_MODELS:
-        return "[fake-llm] " + user[-200:]
+        return "According to the chapter, [fake-llm] " + user[-200:]
     payload = {
         "model": C.CHAT_MODEL,
         "stream": False,

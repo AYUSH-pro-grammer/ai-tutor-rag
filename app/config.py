@@ -18,6 +18,7 @@ OVERLAP_WORDS = int(os.getenv("OVERLAP_WORDS", "30"))
 # Retrieval. The thresholds were measured with scripts/calibrate.py and scripts/eval.py (see README)
 # and only fit this embedding model: re-run both scripts after changing EMBED_MODEL.
 TOP_K = int(os.getenv("TOP_K", "4"))
+WHOLE_DOC_WORDS = int(os.getenv("WHOLE_DOC_WORDS", "1200"))  # up to this size, send the whole PDF
 MIN_SIM = float(os.getenv("MIN_SIM", "0.63"))  # best chunk below this => refuse, model not called
 IMG_CHAPTER_SIM = float(os.getenv("IMG_CHAPTER_SIM", "0.70"))  # diagram set below this => other chapter
 IMG_HINT_SIM = float(os.getenv("IMG_HINT_SIM", "0.67"))  # diagram matches the question => tell the model
