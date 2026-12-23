@@ -130,7 +130,8 @@ async function openTopic(topic) {
     }
     log.append(list);
   }
-  setStatus(`${topic.filename}: ${topic.pages} pages, ${topic.chunks} chunks, ${topic.images} diagrams`);
+  const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+  setStatus(`${topic.filename}: ${count(topic.pages, 'page')}, ${count(topic.chunks, 'chunk')}, ${count(topic.images, 'diagram')}`);
   setReady(true);
 }
 
