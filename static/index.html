@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Tutor</title>
+<style>
+  :root {
+    --ink: #1c2733; --muted: #5b6875; --line: #d5dce3; --page: #f3f6f8; --card: #fff;
+    --accent: #0b6b6f; --accent-soft: #e2f0ef; --error: #a8261c; --error-soft: #fbeae8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100dvh; display: flex; flex-direction: column;
+    background: var(--page); color: var(--ink); font: 16px/1.55 system-ui, sans-serif;
+  }
+  header, #log, footer { width: 100%; max-width: 760px; margin: 0 auto; padding: 0 16px; }
+  header { padding-top: 20px; }
+  h1 { margin: 0 0 12px; font-size: 1.375rem; }
+  form { display: flex; gap: 8px; }
+  #upload-form { align-items: center; flex-wrap: wrap; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  #file { flex: 1 1 220px; min-width: 0; font: inherit; font-size: .9375rem; }
+  #question { flex: 1; min-width: 0; padding: 10px 12px; font: inherit; color: inherit; background: var(--card); border: 1px solid #93a1ae; border-radius: 8px; }
+  button { padding: 10px 18px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 8px; cursor: pointer; }
+  button:hover { background: #08565a; }
+  button:disabled, #question:disabled { opacity: .55; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid #4aa3a6; outline-offset: 2px; }
+  #status { margin: 8px 0 0; min-height: 1.55em; font-size: .9375rem; color: var(--muted); }
+  #status.error { color: var(--error); }
+  #log { flex: 1; overflow-y: auto; padding-top: 8px; padding-bottom: 16px; }
+  .empty { margin: 12vh auto 0; max-width: 44ch; text-align: center; color: var(--muted); }
+  .topics { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+  .topics button { padding: 6px 12px; font-size: .9375rem; font-weight: 500; color: var(--accent); background: var(--card); border: 1px solid var(--accent); }
+  .topics button:hover { background: var(--accent-soft); }
+  .msg { margin: 12px 0; padding: 12px 16px; border-radius: 8px; overflow-wrap: anywhere; }
+  .msg p { margin: 0; white-space: pre-wrap; }
+  .you { margin-left: auto; width: fit-content; max-width: 85%; background: var(--accent-soft); }
+  .tutor { background: var(--card); border: 1px solid var(--line); }
+  .tutor.error { color: var(--error); background: var(--error-soft); border-color: var(--error); }
+  figure { margin: 12px 0 0; }
+  figure img { display: block; max-width: 100%; max-height: 320px; border: 1px solid var(--line); border-radius: 6px; }
+  figcaption, .sources { font-size: .875rem; color: var(--muted); }
+  figcaption { margin-top: 4px; }
+  .sources { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  footer { padding-top: 8px; padding-bottom: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Tutor</h1>
+  <form id="upload-form">
+    <input type="file" id="file" accept="application/pdf,.pdf" aria-label="Chapter PDF">
+    <button id="upload">Upload PDF</button>
+  </form>
+  <p id="status" role="status"></p>
+</header>
+
+<main id="log" aria-live="polite">
+  <p class="empty">Upload a chapter PDF, then ask questions about it. Answers come only from the chapter, with a diagram when one fits.</p>
+</main>
+
+<footer>
+  <form id="chat-form">
+    <input id="question" placeholder="Upload a PDF to start" aria-label="Your question" maxlength="500" autocomplete="off" disabled>
+    <button id="send" disabled>Ask</button>
+  </form>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const log = $('log');
+let topicId = null;
+
+// Model output and file names are untrusted, so text only ever goes in through textContent,
+// never innerHTML. That rules out script injection (XSS).
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function show(node) {
+  log.append(node);
+  node.scrollIntoView({ block: 'nearest' });
+  return node;
+}
+
+function setStatus(text, isError = false) {
+  $('status').textContent = text;
+  $('status').className = isError ? 'error' : '';
+}
+
+async function request(url, options) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch {
+    throw new Error('Cannot reach the tutor server. Check that it is running.');
+  }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(body.detail || `The server returned an error (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
+  return body;
+}
+
+function setReady(ready) {
+  $('question').disabled = $('send').disabled = !ready;
+  $('question').placeholder = ready ? 'Ask a question about the chapter' : 'Upload a PDF to start';
+}
+
+// Start a fresh conversation about a chapter, with one shortcut per diagram.
+async function openTopic(topic) {
+  const diagrams = await request(`/images/${topic.topicId}`);
+  topicId = topic.topicId;
+  localStorage.setItem('topic', JSON.stringify(topic));
+  log.replaceChildren();
+  if (diagrams.length) {
+    log.append(el('p', 'Diagrams in this chapter. Pick one, or type your own question.'));
+    const list = el('ul', '', 'topics');
+    for (const d of diagrams) {
+      const button = el('button', d.title);
+      button.onclick = () => ask(`Explain: ${d.title}`);
+      const item = el('li');
+      item.append(button);
+      list.append(item);
+    }
+    log.append(list);
+  }
+  setStatus(`${topic.filename}: ${topic.pages} pages, ${topic.chunks} chunks, ${topic.images} diagrams`);
+  setReady(true);
+}
+
+$('upload-form').onsubmit = async event => {
+  event.preventDefault();
+  const file = $('file').files[0];
+  if (!file) return setStatus('Choose a PDF first.', true);
+  const form = new FormData();
+  form.append('file', file);
+  $('upload').disabled = true;
+  setReady(false);
+  setStatus('Reading and indexing the chapter. This can take a minute.');
+  try {
+    await openTopic(await request('/upload', { method: 'POST', body: form }));
+    $('question').focus();
+  } catch (error) {
+    setStatus(error.message, true);
+    setReady(Boolean(topicId)); // an earlier chapter, if any, still works
+  }
+  $('upload').disabled = false;
+};
+
+function fillReply(box, reply) {
+  box.replaceChildren(el('p', reply.answer));
+  if (reply.image) {
+    const figure = el('figure');
+    const img = el('img');
+    img.alt = reply.image.description;
+    img.onload = () => box.scrollIntoView({ block: 'nearest' });
+    img.src = reply.image.url;
+    figure.append(img, el('figcaption', reply.image.title));
+    box.append(figure);
+  }
+  if (reply.sources.length) {
+    const places = reply.sources.map(s => `p. ${s.pages.join('–')}, ${s.section}`);
+    box.append(el('div', 'Read from: ' + [...new Set(places)].join('; '), 'sources'));
+  }
+}
+
+async function ask(question) {
+  if (!topicId || $('send').disabled) return;
+  setReady(false);
+  const you = el('div', '', 'msg you');
+  you.append(el('p', question));
+  show(you);
+  const box = el('div', '', 'msg tutor');
+  box.append(el('p', 'Reading the chapter…'));
+  show(box);
+  try {
+    fillReply(box, await request('/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topicId, question }),
+    }));
+  } catch (error) {
+    box.classList.add('error');
+    box.replaceChildren(el('p', error.message));
+  }
+  box.scrollIntoView({ block: 'nearest' });
+  setReady(true);
+  $('question').focus();
+}
+
+$('chat-form').onsubmit = event => {
+  event.preventDefault();
+  const question = $('question').value.trim();
+  if (question.length < 2) return;
+  $('question').value = '';
+  ask(question);
+};
+
+// The index is saved on disk, so after a page reload or server restart the last chapter still works.
+const saved = localStorage.getItem('topic');
+if (saved) {
+  openTopic(JSON.parse(saved)).catch(error => {
+    if (error.status) localStorage.removeItem('topic');
+    else setStatus(error.message, true);
+  });
+}
+</script>
+</body>
+</html>
