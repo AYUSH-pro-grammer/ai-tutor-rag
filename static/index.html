@@ -38,7 +38,7 @@
   .tutor { background: var(--card); border: 1px solid var(--line); }
   .tutor.error { color: var(--error); background: var(--error-soft); border-color: var(--error); }
   figure { margin: 12px 0 0; }
-  figure img { display: block; max-width: 100%; max-height: 320px; border: 1px solid var(--line); border-radius: 6px; }
+  figure img { display: block; max-width: 100%; max-height: 280px; border: 1px solid var(--line); border-radius: 6px; }
   figcaption, .sources { font-size: .875rem; color: var(--muted); }
   figcaption { margin-top: 4px; }
   .sources { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
@@ -109,7 +109,7 @@ async function request(url, options) {
 
 function setReady(ready) {
   $('question').disabled = $('send').disabled = !ready;
-  $('question').placeholder = ready ? 'Ask a question about the chapter' : 'Upload a PDF to start';
+  $('question').placeholder = topicId ? 'Ask a question about the chapter' : 'Upload a PDF to start';
 }
 
 // Start a fresh conversation about a chapter, with one shortcut per diagram.
@@ -153,13 +153,13 @@ $('upload-form').onsubmit = async event => {
   $('upload').disabled = false;
 };
 
-function fillReply(box, reply) {
+function fillReply(box, reply, onResize) {
   box.replaceChildren(el('p', reply.answer));
   if (reply.image) {
     const figure = el('figure');
     const img = el('img');
     img.alt = reply.image.description;
-    img.onload = () => box.scrollIntoView({ block: 'nearest' });
+    img.onload = onResize;
     img.src = reply.image.url;
     figure.append(img, el('figcaption', reply.image.title));
     box.append(figure);
@@ -179,17 +179,18 @@ async function ask(question) {
   const box = el('div', '', 'msg tutor');
   box.append(el('p', 'Reading the chapter…'));
   show(box);
+  const showExchange = () => you.scrollIntoView({ block: 'start' }); // question and reply together
   try {
     fillReply(box, await request('/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ topicId, question }),
-    }));
+    }), showExchange);
   } catch (error) {
     box.classList.add('error');
     box.replaceChildren(el('p', error.message));
   }
-  box.scrollIntoView({ block: 'nearest' });
+  showExchange();
   setReady(true);
   $('question').focus();
 }
