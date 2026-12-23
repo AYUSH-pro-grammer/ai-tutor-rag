@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+.DS_Store
+# uploaded chapters and their vectors (data/images.json is kept)
+data/*/
+# NCERT chapter, not ours to republish: see README for the link
+sample/*.pdf
